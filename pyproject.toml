@@ -11,7 +11,7 @@ foreflow = "foreflow.cli:main"
 
 [tool.poetry.dependencies]
 python = "^3.11"
-pydantic = "^2.14.1"
+pydantic = "^2.14.3"
 pyyaml = "^6.0.3"
 jmespath = "^1.1.0"
 
