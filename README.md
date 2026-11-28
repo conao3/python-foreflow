@@ -1,4 +1,8 @@
-# Foreflow
+<p align="center"><img src="docs/assets/banner.png" alt="Foreflow: Run AWS Step Functions style state machines on your own computer" width="880"></p>
+<p align="center"><strong>Run AWS Step Functions style state machines on your own computer</strong></p>
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/python-foreflow" alt="License"></a> <a href="https://github.com/conao3/python-foreflow/stargazers"><img src="https://img.shields.io/github/stars/conao3/python-foreflow?style=flat" alt="GitHub stars"></a></p>
+<p align="center"><a href="#installation">Installation</a> | <a href="#quick-start">Quick Start</a> | <a href="#features">Features</a> | <a href="#license">License</a></p>
+<h1>Foreflow</h1>
 
 A lightweight Python implementation of AWS Step Functions state machines.
 
