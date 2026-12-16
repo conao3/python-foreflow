@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from . import jmespath as jmespath_
 
 
@@ -49,3 +51,18 @@ class TestMain:
         jmespath_.set_value(source, "", expected)
 
         assert source == expected
+
+    def test_invalid_root_replacement_does_not_clear_source(self) -> None:
+        source = {"keep": True}
+
+        with pytest.raises(ValueError, match="Cannot set value to empty string"):
+            jmespath_.set_value(source, "", [])
+
+        assert source == {"keep": True}
+
+    def test_using_source_as_root_replacement_is_a_noop(self) -> None:
+        source = {"keep": True}
+
+        jmespath_.set_value(source, "", source)
+
+        assert source == {"keep": True}

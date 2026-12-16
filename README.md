@@ -4,9 +4,7 @@
 <p align="center"><a href="#installation">Installation</a> | <a href="#quick-start">Quick Start</a> | <a href="#features">Features</a> | <a href="#license">License</a></p>
 <h1>Foreflow</h1>
 
-A lightweight Python implementation of AWS Step Functions state machines.
-
-Foreflow lets you define and execute state machine workflows locally using familiar AWS Step Functions syntax. It is built on Pydantic for robust type validation and supports YAML-based workflow definitions.
+Foreflow runs a subset of AWS Step Functions-style workflows locally. Define a workflow in YAML or JSON and register local Python functions as task resources. No AWS account or service is required.
 
 ## Installation
 
@@ -16,69 +14,88 @@ pip install foreflow
 
 ## Quick Start
 
-Define resources using decorators and execute state machines with type-safe inputs and outputs:
-
 ```python
 import yaml
-import foreflow
-from foreflow import types
+from pydantic import BaseModel
 
-app = foreflow.Foreflow()
-
-
-@app.resource("Foreflow::Callable::Invoke")
-def invoke(inpt: Inpt) -> Outpt:
-    return Outpt(payload={"status": "SUCCESS"})
+from foreflow import Foreflow, types
 
 
-state_machine = """
-StartAt: ProcessTask
+class Inpt(BaseModel):
+    message: str
+
+
+class Outpt(BaseModel):
+    greeting: str
+
+
+app = Foreflow()
+
+
+@app.resource("Local::Greet")
+def greet(inpt: Inpt) -> Outpt:
+    return Outpt(greeting=f"Hello, {inpt.message}!")
+
+
+definition = """
+StartAt: Greet
 States:
-  ProcessTask:
+  Greet:
     Type: Task
-    Resource: Foreflow::Callable::Invoke
+    Resource: Local::Greet
+    Parameters:
+      message.$: user.name
+    ResultPath: result
     Next: Done
   Done:
     Type: Succeed
 """
 
-machine = types.StateMachine.model_validate(yaml.safe_load(state_machine))
-result = app.execute(machine, {})
+machine = types.StateMachine.model_validate(yaml.safe_load(definition))
+result = app.execute(machine, {"user": {"name": "Ada"}})
+print(result.model_dump())
+# {'user': {'name': 'Ada'}, 'result': {'greeting': 'Hello, Ada!'}}
 ```
+
+The resource function's `inpt` and return annotations must be Pydantic models. Foreflow validates the task input, checks the returned model and serializes its field aliases into the workflow output.
 
 ## Features
 
-- **AWS Step Functions Syntax**: Use familiar state machine definitions with Task and Succeed states
-- **Type Safety**: Pydantic-based input and output validation for resources
-- **YAML Workflows**: Define state machines in readable YAML format
-- **JMESPath Support**: Extract and transform data using JMESPath expressions in parameters
-- **Decorator API**: Register resources with a clean decorator pattern
+| State type | Description |
+| ---------- | ----------- |
+| Task | Call a registered Python resource. |
+| Pass | Carry input forward, reshape it with `Parameters`, or supply a static `Result`. |
+| Succeed | Finish and return the current data. |
 
-## State Types
-
-Foreflow currently supports the following state types:
-
-| State Type | Description |
-|------------|-------------|
-| Task | Execute a registered resource function |
-| Succeed | Mark successful completion of the workflow |
-
-## Parameters
-
-Use JMESPath expressions in parameters to extract data from the input:
+A Task or Pass uses `Next` to name its successor, or `End: true` to finish. Foreflow checks for a missing start state, missing transition targets and cycles before executing any resource. For example, this workflow adds a label and finishes without registering a resource:
 
 ```yaml
+StartAt: Label
 States:
-  ProcessData:
-    Type: Task
-    Resource: MyResource
-    Parameters:
-      userId.$: "$.user.id"
-      staticValue: "constant"
-    Next: Done
+  Label:
+    Type: Pass
+    Result: ready
+    ResultPath: status
+    End: true
 ```
 
-Keys ending with `.$` are evaluated as JMESPath expressions against the current input.
+### Parameters and results
+
+- `Parameters` supplies the input to a Task, or the result of a Pass that has no explicit `Result`.
+- Top-level keys ending in `.$` are evaluated using JMESPath and the suffix is removed from the output key. Use `user.name`, not `$.user.name`. Other values are treated literally.
+- A Pass with neither `Result` nor `Parameters` passes its input through.
+- The default `ResultPath: ""` replaces the current data with the result. The data at the root must be an object.
+- A dotted path such as `process.result` inserts the result into the original state input, not into the object built by `Parameters`. Foreflow creates missing intermediate objects and replaces non-object intermediate values.
+- `ResultPath: null` discards the result and passes the original state input onward. Foreflow does not modify the input dictionary supplied by the caller.
+
+### Validate a workflow from the command line
+
+```bash
+foreflow validate workflow.yaml
+foreflow validate - < workflow.json
+```
+
+The command checks the definition and transitions without importing or invoking resources. It exits with status 0 for a valid definition and status 1 if the file cannot be read or the workflow is invalid.
 
 ## Requirements
 

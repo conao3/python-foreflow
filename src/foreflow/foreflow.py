@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import typing
+from collections.abc import Callable
 from typing import Any
-from typing import Callable
 from typing import TypeVar
 
 import jmespath
@@ -34,76 +34,115 @@ class Foreflow:
         state_machine: types.StateMachine,
         inpt: dict[str, Any],
     ) -> pydantic.BaseModel:
-        if not state_machine.start_at in state_machine.states:
-            raise ValueError(f"StartAt state '{state_machine.start_at}' not found")
+        state_machine.validate_transitions()
+        data = _copy_data(inpt)
+        name: str | None = state_machine.start_at
 
-        ret = pydantic.RootModel(dict[str, Any]).model_validate({})
-        cur_inpt = inpt
-        cur_state = state_machine.states[state_machine.start_at]
+        while name is not None:
+            state = state_machine.states[name]
+            if isinstance(state, types.StateSucceed):
+                break
 
-        while cur_state.type not in ["Succeed", "Fail"]:
-            if cur_state.type == "Task":
-                if cur_state.resource not in self._resources:
-                    raise ValueError(f"Resource '{cur_state.resource}' not found")
-
-                resource = self._resources[cur_state.resource]
-
-                resource_fn_hints = typing.get_type_hints(resource)
-                inpt_model = resource_fn_hints["inpt"]
-                outpt_model = resource_fn_hints["return"]
-
-                if not isinstance(inpt_model, type):
-                    raise ValueError(
-                        f"Resource '{cur_state.resource}' missing 'inpt' type hint",
-                    )
-
-                if not issubclass(inpt_model, pydantic.BaseModel):
-                    raise ValueError(
-                        f"Resource '{cur_state.resource}' 'inpt' type hint is not a subclass of pydantic.BaseModel",
-                    )
-
-                if not isinstance(outpt_model, type):
-                    raise ValueError(
-                        f"Resource '{cur_state.resource}' missing 'return' type hint",
-                    )
-
-                if not issubclass(outpt_model, pydantic.BaseModel):
-                    raise ValueError(
-                        f"Resource '{cur_state.resource}' 'return' type hint is not a subclass of pydantic.BaseModel",
-                    )
-
-                if cur_state.parameters is not None:
-                    cur_inpt = {
-                        (key[:-2] if key.endswith(".$") else key): (
-                            jmespath.search(val, cur_inpt)
-                            if key.endswith(".$")
-                            else val
-                        )
-                        for key, val in cur_state.parameters.items()
-                    }
-
-                ret = resource(inpt_model.model_validate(cur_inpt))
-
-                if not isinstance(ret, outpt_model):
-                    raise ValueError(
-                        f"Resource '{cur_state.resource}' returned value is not an instance of '{outpt_model.__name__}'",
-                    )
-
-                ret_dict = ret.model_dump(by_alias=True)
-
-                if cur_state.result_path is not None:
-                    if cur_state.result_path == "":
-                        cur_inpt = ret_dict
-                    else:
-                        util.jmespath.set_value(
-                            cur_inpt,
-                            cur_state.result_path,
-                            ret_dict,
-                        )
-
-                cur_state = state_machine.states[cur_state.next]
-
+            if (
+                isinstance(state, types.StatePass)
+                and "result" in state.model_fields_set
+            ):
+                result = _copy_data(state.result)
             else:
-                raise ValueError(f"Unknown state type '{cur_state.type}'")
+                parameters = _resolve_parameters(state.parameters, data, name)
+                if isinstance(state, types.StateTask):
+                    result = self._invoke_resource(
+                        state.resource, _copy_data(parameters)
+                    )
+                else:
+                    result = _copy_data(parameters)
 
-        return pydantic.RootModel(dict[str, Any]).model_validate(cur_inpt)
+            if state.result_path == "":
+                if not isinstance(result, dict):
+                    raise ValueError(
+                        f"State '{name}' must produce an object at the root"
+                    )
+                data = result
+            elif state.result_path is not None:
+                util.jmespath.set_value(data, state.result_path, _copy_data(result))
+
+            name = state.next
+
+        return pydantic.RootModel(dict[str, Any]).model_validate(data)
+
+    def _invoke_resource(self, name: str, data: dict[str, Any]) -> Any:
+        if name not in self._resources:
+            raise ValueError(f"Resource '{name}' not found")
+
+        resource = self._resources[name]
+        try:
+            hints = typing.get_type_hints(resource)
+        except (NameError, TypeError) as exc:
+            raise ValueError(
+                f"Cannot resolve type hints for resource '{name}': {exc}"
+            ) from exc
+
+        inpt_model = _resource_model(name, hints, "inpt")
+        outpt_model = _resource_model(name, hints, "return")
+        result = resource(inpt_model.model_validate(data))
+
+        if not isinstance(result, outpt_model):
+            raise ValueError(
+                f"Resource '{name}' returned value is not an instance of "
+                f"'{outpt_model.__name__}'",
+            )
+        return result.model_dump(by_alias=True)
+
+
+def _resource_model(
+    name: str,
+    hints: dict[str, Any],
+    parameter: str,
+) -> type[pydantic.BaseModel]:
+    model = hints.get(parameter)
+    if parameter not in hints:
+        raise ValueError(f"Resource '{name}' missing '{parameter}' type hint")
+    if not isinstance(model, type) or not issubclass(model, pydantic.BaseModel):
+        raise ValueError(
+            f"Resource '{name}' '{parameter}' type hint is not a subclass of pydantic.BaseModel",
+        )
+    return model
+
+
+def _resolve_parameters(
+    parameters: dict[str, Any] | None,
+    data: dict[str, Any],
+    name: str,
+) -> dict[str, Any]:
+    if parameters is None:
+        return data
+
+    resolved = {}
+    for key, value in parameters.items():
+        if key.endswith(".$"):
+            try:
+                resolved[key[:-2]] = jmespath.search(value, data)
+            except jmespath.exceptions.JMESPathError as exc:
+                raise ValueError(f"State '{name}', parameter '{key}': {exc}") from exc
+        else:
+            resolved[key] = value
+    return resolved
+
+
+def _copy_data(value: Any, memo: dict[int, Any] | None = None) -> Any:
+    """Detach workflow containers without cloning opaque Python resource values."""
+    if not isinstance(value, (dict, list)):
+        return value
+    if memo is None:
+        memo = {}
+    key = id(value)
+    if key not in memo:
+        if isinstance(value, dict):
+            mapping: dict[Any, Any] = {}
+            memo[key] = mapping
+            mapping.update((k, _copy_data(v, memo)) for k, v in value.items())
+        else:
+            items: list[Any] = []
+            memo[key] = items
+            items.extend(_copy_data(item, memo) for item in value)
+    return memo[key]
