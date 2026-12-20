@@ -4,7 +4,7 @@
 <p align="center"><a href="#installation">Installation</a> | <a href="#quick-start">Quick Start</a> | <a href="#features">Features</a> | <a href="#license">License</a></p>
 <h1>foreflow</h1>
 
-Foreflow runs a subset of AWS Step Functions-style workflows locally. Define a workflow in YAML or JSON and register local Python functions as task resources. No AWS account or service is required.
+foreflow runs a subset of AWS Step Functions-style workflows locally. Define a workflow in YAML or JSON and register local Python functions as task resources. No AWS account or service is required.
 
 ## Installation
 
@@ -57,7 +57,7 @@ print(result.model_dump())
 # {'user': {'name': 'Ada'}, 'result': {'greeting': 'Hello, Ada!'}}
 ```
 
-The resource function's `inpt` and return annotations must be Pydantic models. Foreflow validates the task input, checks the returned model and serializes its field aliases into the workflow output.
+The resource function's `inpt` and return annotations must be Pydantic models. foreflow validates the task input, checks the returned model and serializes its field aliases into the workflow output.
 
 ## Features
 
@@ -67,7 +67,7 @@ The resource function's `inpt` and return annotations must be Pydantic models. F
 | Pass | Carry input forward, reshape it with `Parameters`, or supply a static `Result`. |
 | Succeed | Finish and return the current data. |
 
-A Task or Pass uses `Next` to name its successor, or `End: true` to finish. Foreflow checks for a missing start state, missing transition targets and cycles before executing any resource. For example, this workflow adds a label and finishes without registering a resource:
+A Task or Pass uses `Next` to name its successor, or `End: true` to finish. foreflow checks for a missing start state, missing transition targets and cycles before executing any resource. For example, this workflow adds a label and finishes without registering a resource:
 
 ```yaml
 StartAt: Label
@@ -85,8 +85,8 @@ States:
 - Top-level keys ending in `.$` are evaluated using JMESPath and the suffix is removed from the output key. Use `user.name`, not `$.user.name`. Other values are treated literally.
 - A Pass with neither `Result` nor `Parameters` passes its input through.
 - The default `ResultPath: ""` replaces the current data with the result. The data at the root must be an object.
-- A dotted path such as `process.result` inserts the result into the original state input, not into the object built by `Parameters`. Foreflow creates missing intermediate objects and replaces non-object intermediate values.
-- `ResultPath: null` discards the result and passes the original state input onward. Foreflow does not modify the input dictionary supplied by the caller.
+- A dotted path such as `process.result` inserts the result into the original state input, not into the object built by `Parameters`. foreflow creates missing intermediate objects and replaces non-object intermediate values.
+- `ResultPath: null` discards the result and passes the original state input onward. foreflow does not modify the input dictionary supplied by the caller.
 
 ### Validate a workflow from the command line
 
