@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install Poetry
-        run: pipx install poetry==2.5.2
+        run: pipx install poetry==2.5.3
       - name: Install dependencies
         run: poetry install --no-interaction
       - name: Test
