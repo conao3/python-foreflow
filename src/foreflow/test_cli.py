@@ -56,6 +56,25 @@ def test_validate_json_stdin() -> None:
 
 
 @pytest.mark.parametrize(
+    "workflow",
+    [
+        '{\n\t"StartAt": "Run",\n\t"States": {"Run": {"Type": "Succeed"}}\n}\n',
+        r'{"StartAt": "\ud83d\ude00", "States": {"\ud83d\ude00": {"Type": "Succeed"}}}',
+    ],
+    ids=["tab-indented", "surrogate-pair"],
+)
+def test_validate_accepts_json_syntax(
+    workflow: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTHONUTF8", "1")
+
+    result = _foreflow("validate", "-", stdin=workflow)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
     ("workflow", "expected"),
     [
         ("[", "expected the node content"),

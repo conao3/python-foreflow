@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from .types import StateMachine
+
+
+def _load(raw: str) -> Any:
+    # PyYAML rejects tab-indented JSON and does not combine surrogate pairs.
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return yaml.safe_load(raw)
 
 
 def main() -> int:
@@ -28,7 +38,7 @@ def main() -> int:
             if args.workflow == "-"
             else Path(args.workflow).read_text(encoding="utf-8")
         )
-        machine = StateMachine.model_validate(yaml.safe_load(raw))
+        machine = StateMachine.model_validate(_load(raw))
         machine.validate_transitions()
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"{parser.prog}: {source}: {exc}", file=sys.stderr)

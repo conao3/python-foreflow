@@ -243,3 +243,54 @@ def test_task_can_receive_opaque_python_values_without_copying_them() -> None:
     assert app.execute(machine, {"selected": {"value": value}}).model_dump() == {
         "Value": "ok",
     }
+
+
+def test_nested_result_path_updates_only_the_named_field() -> None:
+    machine = types.StateMachine.model_validate(
+        {
+            "StartAt": "Project",
+            "States": {
+                "Project": {
+                    "Type": "Pass",
+                    "Parameters": {"a.$": "source", "b.$": "source"},
+                    "Next": "Add",
+                },
+                "Add": {
+                    "Type": "Pass",
+                    "Result": 1,
+                    "ResultPath": "a.nested.added",
+                    "End": True,
+                },
+            },
+        },
+    )
+
+    output = Foreflow().execute(machine, {"source": {"nested": {"keep": 0}}})
+
+    assert output.model_dump() == {
+        "a": {"nested": {"keep": 0, "added": 1}},
+        "b": {"nested": {"keep": 0}},
+    }
+
+
+def test_nested_result_path_accepts_cyclic_input() -> None:
+    machine = types.StateMachine.model_validate(
+        {
+            "StartAt": "Add",
+            "States": {
+                "Add": {
+                    "Type": "Pass",
+                    "Result": 1,
+                    "ResultPath": "node.added",
+                    "End": True,
+                },
+            },
+        },
+    )
+    node: dict[str, Any] = {}
+    node["self"] = node
+
+    output: Any = Foreflow().execute(machine, {"node": node})
+
+    assert output.root["node"]["added"] == 1
+    assert list(node) == ["self"]

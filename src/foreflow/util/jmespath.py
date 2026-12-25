@@ -5,8 +5,9 @@ from typing import Any
 
 def set_value_1(source: Any, expr: list[str], value: Any) -> None:
     for key in expr[:-1]:
-        if key not in source or not isinstance(source[key], dict):
-            source[key] = {}
+        child = source.get(key)
+        # Other fields can reference the same child, so update a copy of it.
+        source[key] = dict(child) if isinstance(child, dict) else {}
         source = source[key]
     source[expr[-1]] = value
 
