@@ -1,0 +1,123 @@
+foreflow 0.1.0 at ce6adc111ae2b0fc6b60b194d4666c33aaf8c017
+Package exports Clock, ExecutionError, Foreflow
+Utility modules foreflow.util.jmespath and foreflow.util.pydantic
+Console foreflow = foreflow.cli:main
+  no arguments prints hello (0)
+  validate WORKFLOW accepts YAML/JSON file or - for stdin (0 valid, 1 invalid)
+  -h/--help (0), usage errors (2)
+
+Declared public names, constructors and model fields in source order.
+Inherited members follow listed bases. PascalModel accepts PascalCase
+aliases and field names. StateMap also accepts Iterator for ItemProcessor.
+
+[foreflow.choice]
+def timestamp(value: str) -> datetime
+def is_timestamp(value: Any) -> bool
+def validate(rule: dict[str, Any], *, top: bool=True) -> None
+def matches(rule: dict[str, Any], data: Any) -> bool
+
+[foreflow.cli]
+def main() -> int
+
+[foreflow.foreflow]
+S = TypeVar('S', bound=pydantic.BaseModel)
+R = TypeVar('R', bound=pydantic.BaseModel)
+ResourceFn = Callable[[S], R]
+T_ResourceFn = TypeVar('T_ResourceFn', bound=ResourceFn[Any, Any])
+class ExecutionError(ValueError)
+    def __init__(self, error: str, cause: str) -> None
+class Clock()
+    def now(self) -> datetime
+    def sleep(self, seconds: float) -> None
+class Foreflow()
+    def __init__(self, *, clock: Clock | None=None) -> None
+    def resource(self, name: str) -> Callable[[T_ResourceFn], T_ResourceFn]
+    def execute(self, state_machine: types.StateMachine, inpt: Any) -> pydantic.RootModel[Any]
+
+[foreflow.paths]
+MISSING = object()
+def parts(path: str) -> list[str | int]
+def validate_path(path: str) -> str
+def validate_result_path(path: str) -> str
+def select(data: Any, path: str | None, *, default: Any=MISSING) -> Any
+def merge(data: Any, path: str | None, result: Any) -> Any
+def validate_template(value: Any) -> None
+def resolve(value: Any, data: Any, context: Any=None) -> Any
+
+[foreflow.types]
+Path = Annotated[str, pydantic.AfterValidator(paths.validate_path)]
+ResultPath = Annotated[str, pydantic.AfterValidator(paths.validate_result_path)]
+Count = Annotated[int, pydantic.Field(strict=True, ge=0)]
+class StateIO(PascalModel)
+    input_path: Path | None = '$'
+    output_path: Path | None = '$'
+class StateTransition(StateIO)
+    next: str | None = None
+    end: bool = False
+    def validate_transition(self) -> Self
+class ResultState(StateTransition)
+    parameters: dict[str, Any] | None = None
+    result_path: ResultPath | None = '$'
+    @classmethod def validate_parameters(cls, value: dict[str, Any] | None) -> dict[str, Any] | None
+class ErrorHandler(PascalModel)
+    error_equals: list[str] = pydantic.Field(min_length=1)
+class Retrier(ErrorHandler)
+    interval_seconds: Count = 1
+    max_attempts: Count = 3
+    backoff_rate: float = pydantic.Field(default=2, ge=1)
+class Catcher(ErrorHandler)
+    next: str
+    result_path: ResultPath | None = '$'
+class RecoverableState(ResultState)
+    retry: list[Retrier] = pydantic.Field(default_factory=list)
+    catch: list[Catcher] = pydantic.Field(default_factory=list)
+class StateTask(RecoverableState)
+    type: Literal['Task']
+    resource: str
+class StatePass(ResultState)
+    type: Literal['Pass']
+    result: Any = None
+class StateSucceed(StateIO)
+    type: Literal['Succeed']
+class StateFail(PascalModel)
+    type: Literal['Fail']
+    error: str = 'States.Failed'
+    cause: str = ''
+class StateChoice(StateIO)
+    type: Literal['Choice']
+    choices: list[dict[str, Any]] = pydantic.Field(min_length=1)
+    default: str | None = None
+    def validate_choices(self) -> Self
+class StateWait(StateTransition)
+    type: Literal['Wait']
+    seconds: Count | None = None
+    timestamp: pydantic.AwareDatetime | None = None
+    seconds_path: Path | None = None
+    timestamp_path: Path | None = None
+    def validate_wait(self) -> Self
+class StateParallel(RecoverableState)
+    type: Literal['Parallel']
+    branches: list[StateMachine] = pydantic.Field(min_length=1)
+class StateMap(RecoverableState)
+    type: Literal['Map']
+    items_path: Path = '$'
+    item_selector: dict[str, Any] | None = None
+    max_concurrency: Count = 0
+    item_processor: StateMachine = pydantic.Field(validation_alias=pydantic.AliasChoices('ItemProcessor', 'Iterator'))
+    def validate_selector(self) -> Self
+State = Annotated[StateTask | StatePass | StateSucceed | StateFail | StateChoice | StateWait | StateParallel | StateMap, pydantic.Field(discriminator='type')]
+class ProcessorConfig(PascalModel)
+    mode: Literal['INLINE'] = 'INLINE'
+class StateMachine(PascalModel)
+    processor_config: ProcessorConfig | None = None
+    start_at: str
+    states: dict[str, State]
+    def validate_transitions(self) -> None
+
+[foreflow.util.jmespath]
+def set_value_1(source: Any, expr: list[str], value: Any) -> None
+def set_value(source: dict[str, Any], expr: str, value: Any) -> None
+
+[foreflow.util.pydantic]
+class PascalModel(pydantic.BaseModel)
+    model_config = pydantic.ConfigDict(alias_generator=pydantic.alias_generators.to_pascal, populate_by_name=True)

@@ -1,0 +1,71 @@
+{
+  "base": "ce6adc111ae2b0fc6b60b194d4666c33aaf8c017",
+  "python": "3.12.14",
+  "dependencies": "poetry.lock runtime + pytest and pytest-icdiff, isolated venv",
+  "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -m pytest -q -p no:cacheprovider",
+  "timing": "perf_counter_ns around each fresh subprocess including startup",
+  "runs": [
+    {
+      "run": 1,
+      "wall_seconds": 3.303164999,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 2,
+      "wall_seconds": 3.611931264,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 3,
+      "wall_seconds": 3.417594637,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 4,
+      "wall_seconds": 3.423370976,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 5,
+      "wall_seconds": 3.20832387,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 6,
+      "wall_seconds": 2.984783723,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 7,
+      "wall_seconds": 3.180568778,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 8,
+      "wall_seconds": 3.088603147,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 9,
+      "wall_seconds": 3.008317195,
+      "passed": 71,
+      "exit": 0
+    },
+    {
+      "run": 10,
+      "wall_seconds": 3.106384812,
+      "passed": 71,
+      "exit": 0
+    }
+  ],
+  "median_seconds": 3.1944463240000003,
+  "flakes_observed": 0
+}

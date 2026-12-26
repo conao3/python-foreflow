@@ -1,0 +1,45 @@
+{
+  "base": "ce6adc111ae2b0fc6b60b194d4666c33aaf8c017",
+  "root": "src/foreflow",
+  "cli_reproduction": "Use the repro as A in YAML 'StartAt: A\\nStates:\\n  A: <repro>\\n  B: {Type: Succeed}\\n' on stdin to python -m foreflow.cli validate -",
+  "findings": [
+    {
+      "id": "F1",
+      "category": "behavior",
+      "location": "paths.py:51-52, choice.py:95-99",
+      "title": "Missing JMESPath fields look present and null",
+      "repro": "Call choice.matches({'Variable':'x', op:True}, {}) with op IsPresent and IsNull. Repeat with '$.x' and with {'x':None}.",
+      "observed": "Bare x returns true for both tests on both inputs. $.x returns false for both on {} and true for both on explicit null. The JMESPath branch ignores the missing sentinel.",
+      "verification": "Check intended presence semantics for simple field paths before changing general JMESPath expressions. A missing field can route to a branch requiring it."
+    },
+    {
+      "id": "F2",
+      "category": "cli",
+      "location": "paths.py:93-99, cli.py:43",
+      "title": "Nested YAML template keys escape validation",
+      "repro": "{Type: Pass, Parameters: {items: [{1: x}]}, End: true}",
+      "observed": "Traceback ending in AttributeError from int.endswith. Nested template keys bypass the top-level string key constraint.",
+      "verification": "Reject non-string nested keys with a contextual ValueError. Verify clean stderr without traceback."
+    },
+    {
+      "id": "F3",
+      "category": "cli",
+      "location": "choice.py:48-70, cli.py:43",
+      "title": "Nested YAML Choice operators escape validation",
+      "repro": "{Type: Choice, Choices: [{And: [{Variable: $.x, 1: true}], Next: B}]}",
+      "observed": "Traceback ending in AttributeError from int.startswith. A nested rule can contain a non-string operator.",
+      "verification": "Validate nested operator types before string operations and report a validation error."
+    },
+    {
+      "id": "F4",
+      "category": "test",
+      "location": "test_asl.py:275-282,299-301",
+      "title": "Cycles mask missing Choice validation in two cases",
+      "repro": "Replace choice.validate in memory with lambda *a, **kw: None. Invoke test_invalid_definitions for the empty And and Bad operator rows.",
+      "observed": "Both still pass. Next points to First itself and validate_transitions raises ValueError for the cycle even when rule validation does nothing.",
+      "verification": "Keep both cases. Assert the specific model validation message before graph validation or give them a valid terminal target."
+    }
+  ],
+  "purge_candidates": [],
+  "unnecessary_sleeps": []
+}
