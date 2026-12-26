@@ -57,6 +57,8 @@ def validate(rule: dict[str, Any], *, top: bool = True) -> None:
         raise ValueError("Choice requires one operator")
     op = keys.pop()
     value = rule[op]
+    if not isinstance(op, str):
+        raise ValueError(f"Choice operator must be a string: {op!r}")
     if op in ("And", "Or", "Not"):
         children = [value] if op == "Not" else value
         if "Variable" in rule or not isinstance(children, list) or not children:

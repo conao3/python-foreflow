@@ -95,6 +95,8 @@ def validate_template(value: Any) -> None:
             validate_template(item)
     if isinstance(value, dict):
         for key, expr in value.items():
+            if not isinstance(key, str):
+                raise ValueError(f"Parameter key must be a string: {key!r}")
             if not key.endswith(".$"):
                 validate_template(expr)
             elif not isinstance(expr, str):

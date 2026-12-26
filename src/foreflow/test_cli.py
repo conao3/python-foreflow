@@ -83,12 +83,25 @@ def test_validate_accepts_json_syntax(
             "StartAt: A\nStates:\n  A: {Type: Pass, Next: A}",
             "Cycle detected at state 'A'",
         ),
+        (
+            "StartAt: A\nStates:\n"
+            "  A: {Type: Pass, Parameters: {items: [{1: x}]}, End: true}",
+            "Parameter key must be a string: 1",
+        ),
+        (
+            "StartAt: A\nStates:\n"
+            "  A: {Type: Choice, Choices: [{And: [{Variable: $.x, 1: true}], Next: B}]}\n"
+            "  B: {Type: Succeed}",
+            "Choice operator must be a string: 1",
+        ),
     ],
 )
 def test_validate_reports_clear_error(workflow: str, expected: str) -> None:
     result = _foreflow("validate", "-", stdin=workflow)
 
     assert result.returncode == 1
+    assert ": stdin: " in result.stderr
+    assert "Traceback" not in result.stderr
     assert expected in result.stderr
     assert result.stdout == ""
 

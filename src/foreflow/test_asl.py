@@ -273,11 +273,6 @@ def test_null_paths_and_array_result_path():
         {"Type": "Wait", "End": True},
         {"Type": "Wait", "Seconds": -1, "End": True},
         {"Type": "Wait", "Seconds": 1, "SecondsPath": "$.s", "End": True},
-        {"Type": "Choice", "Choices": [{"And": [], "Next": "First"}]},
-        {
-            "Type": "Choice",
-            "Choices": [{"Variable": "$.a", "Bad": True, "Next": "First"}],
-        },
         {
             "Type": "Choice",
             "Choices": [{"Variable": "$.a", "IsNull": True, "Next": "Absent"}],
@@ -299,6 +294,21 @@ def test_null_paths_and_array_result_path():
 def test_invalid_definitions(state):
     with pytest.raises(ValueError):
         StateMachine.model_validate(workflow(state)).validate_transitions()
+
+
+@pytest.mark.parametrize(
+    ("rule", "error"),
+    [
+        ({"And": [], "Next": "First"}, "Invalid And rule"),
+        (
+            {"Variable": "$.a", "Bad": True, "Next": "First"},
+            "Invalid Choice operator or operand: Bad",
+        ),
+    ],
+)
+def test_invalid_choice_rules(rule, error):
+    with pytest.raises(ValueError, match=error):
+        StateMachine.model_validate(workflow({"Type": "Choice", "Choices": [rule]}))
 
 
 @pytest.mark.parametrize(
