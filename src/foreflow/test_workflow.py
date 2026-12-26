@@ -133,7 +133,7 @@ def test_pass_can_insert_literal_null() -> None:
     }
 
 
-def test_pass_cannot_return_a_scalar_at_the_root() -> None:
+def test_pass_can_return_a_scalar_at_the_root() -> None:
     machine = types.StateMachine.model_validate(
         {
             "StartAt": "Only",
@@ -141,8 +141,7 @@ def test_pass_cannot_return_a_scalar_at_the_root() -> None:
         },
     )
 
-    with pytest.raises(ValueError, match="State 'Only' must produce an object"):
-        Foreflow().execute(machine, {})
+    assert Foreflow().execute(machine, {}).model_dump() == 1
 
 
 @pytest.mark.parametrize(
@@ -215,7 +214,8 @@ def test_missing_resource_type_annotation_has_context() -> None:
     )
 
     with pytest.raises(
-        ValueError, match="Resource 'untyped' missing 'return' type hint"
+        ValueError,
+        match="Resource 'untyped' missing 'return' type hint",
     ):
         app.execute(machine, {})
 

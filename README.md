@@ -61,32 +61,57 @@ The resource function's `inpt` and return annotations must be Pydantic models. f
 
 ## Features
 
-| State type | Description |
-| ---------- | ----------- |
-| Task | Call a registered Python resource. |
-| Pass | Carry input forward, reshape it with `Parameters`, or supply a static `Result`. |
-| Succeed | Finish and return the current data. |
+| State type | Description                                                                            |
+| ---------- | -------------------------------------------------------------------------------------- |
+| Task       | Call a registered Python resource.                                                     |
+| Pass       | Carry input forward, reshape it with `Parameters`, or supply a static `Result`.        |
+| Choice     | Take the first matching rule's `Next`, or follow `Default`.                            |
+| Parallel   | Run branch machines on separate inputs and return results in branch order.             |
+| Map        | Run an inline `ItemProcessor` for each array element and return results in item order. |
+| Wait       | Delay until a timestamp or for a number of seconds.                                    |
+| Succeed    | Finish and return the selected data.                                                   |
+| Fail       | Raise `ExecutionError` with the state's `Error` and `Cause`.                           |
 
-A Task or Pass uses `Next` to name its successor, or `End: true` to finish. foreflow checks for a missing start state, missing transition targets and cycles before executing any resource. For example, this workflow adds a label and finishes without registering a resource:
+Task, Pass, Parallel, Map and Wait use `Next` to name a successor or `End: true` to finish. foreflow checks for missing targets and cycles in every machine before invoking resources.
 
-```yaml
-StartAt: Label
-States:
-  Label:
-    Type: Pass
-    Result: ready
-    ResultPath: status
-    End: true
-```
+Choice supports numeric, string, boolean and timestamp comparisons, path operands, `StringMatches`, type and presence tests, and nested `And`, `Or` and `Not` rules. An unmatched Choice without a default raises `States.NoChoiceMatched`.
 
 ### Parameters and results
 
-- `Parameters` supplies the input to a Task, or the result of a Pass that has no explicit `Result`.
-- Top-level keys ending in `.$` are evaluated using JMESPath and the suffix is removed from the output key. Use `user.name`, not `$.user.name`. Other values are treated literally.
-- A Pass with neither `Result` nor `Parameters` passes its input through.
-- The default `ResultPath: ""` replaces the current data with the result. The data at the root must be an object.
-- A dotted path such as `process.result` inserts the result into the original state input, not into the object built by `Parameters`. foreflow creates missing intermediate objects and replaces non-object intermediate values.
-- `ResultPath: null` discards the result and passes the original state input onward. foreflow does not modify the input dictionary supplied by the caller.
+1. `InputPath` selects the state input. The default `$` selects the whole value. A null path supplies an empty object.
+2. `Parameters` builds the input for Task and Parallel or the result of Pass without a static `Result`. Keys ending in `.$` anywhere in a template evaluate a reference path such as `$.user.name` or a JMESPath expression such as `user.name`. The output key drops the suffix.
+3. `ResultPath` on Task, Pass, Map and Parallel places the result into the original state input. Use `$.process.result` or `process.result` to insert a field, null to discard the result, or `$` (the default) or an empty string to replace the root. Results can be objects, arrays or scalars.
+4. `OutputPath` selects the value sent onward. A null path yields an empty object.
+
+### Inline Map
+
+This machine pairs each name with its array index. For input `{"names":["Ada","Lin"]}` it returns `[{"name":"Ada","index":0},{"name":"Lin","index":1}]`.
+
+```yaml
+StartAt: Names
+States:
+  Names:
+    Type: Map
+    ItemsPath: $.names
+    ItemSelector:
+      name.$: $$.Map.Item.Value
+      index.$: $$.Map.Item.Index
+    MaxConcurrency: 2
+    ItemProcessor:
+      StartAt: Keep
+      States:
+        Keep:
+          Type: Succeed
+    End: true
+```
+
+In `ItemSelector`, `$` refers to the Map input. Without a selector each iteration receives the item itself. Map and Parallel use worker threads, so shared resources must be thread-safe. Inline Map runs up to 40 workers when `MaxConcurrency` is zero or omitted. Set it to 1 for serial processing.
+
+### Delays and error handling
+
+Wait accepts one of `Seconds`, `SecondsPath`, `Timestamp` or `TimestampPath`. Use timestamps with a timezone. For instant tests, pass `Foreflow(clock=clock)` a clock whose `now()` returns an aware datetime and whose `sleep(seconds)` advances virtual time.
+
+Task, Map and Parallel try matching `Retry` rules before `Catch`. Use Python exception class names or Fail error names in `ErrorEquals`, or match broadly with `States.ALL`. Retries use the same clock with `IntervalSeconds`, `BackoffRate` and `MaxAttempts`. A catcher places an object containing `Error` and `Cause` at its `ResultPath` and follows its `Next`.
 
 ### Validate a workflow from the command line
 
