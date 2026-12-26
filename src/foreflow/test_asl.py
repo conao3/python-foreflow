@@ -348,3 +348,168 @@ def test_first_matching_retrier_can_disable_retry():
     }
     assert run(state, [1], Foreflow(clock=clock), Done=DONE) == [1]
     assert clock.delays == []
+
+
+def test_data_flow_pipeline_order():
+    app = Foreflow()
+
+    @app.resource("local")
+    def local(inpt: Item) -> Item:
+        return Item(value=inpt.value * 2)
+
+    state = {
+        **TASK,
+        "InputPath": "$.payload",
+        "Parameters": {"value.$": "$.v"},
+        "ResultSelector": {"doubled.$": "$.value", "tags": [{"raw.$": "$"}]},
+        "ResultPath": "$.result",
+        "OutputPath": "$.result",
+    }
+    data = {"payload": {"v": 7}}
+    selected = {"doubled": 14, "tags": [{"raw": {"value": 14}}]}
+    assert run(state, data, app) == selected
+    assert run({**state, "OutputPath": "$"}, data, app) == {**data, "result": selected}
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"Type": "Map", "ItemProcessor": workflow(DONE)},
+        {
+            "Type": "Parallel",
+            "Branches": [
+                workflow({**DONE, "OutputPath": "$[0]"}),
+                workflow({**DONE, "OutputPath": "$[1]"}),
+            ],
+        },
+    ],
+)
+def test_result_selector_receives_result_array(state):
+    selector = {"last.$": "$[1]", "all.$": "$", "kind": "list"}
+    assert run({**state, "ResultSelector": selector, "End": True}, [3, 4]) == {
+        "last": 4,
+        "all": [3, 4],
+        "kind": "list",
+    }
+
+
+def test_result_selector_error_is_caught_without_selecting_error_output():
+    state = {
+        "Type": "Map",
+        "ItemProcessor": workflow(DONE),
+        "ResultSelector": {"value.$": "$[5]"},
+        "Catch": [
+            {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Done"},
+        ],
+        "ItemsPath": "$.items",
+        "End": True,
+    }
+    assert run(state, {"items": [1]}, Done=DONE) == {
+        "items": [1],
+        "error": {"Error": "ValueError", "Cause": "Path $[5] not found"},
+    }
+
+
+@pytest.mark.parametrize("selector", [{"x.$": "$.bad["}, {"x.$": 1}, []])
+def test_invalid_result_selector(selector):
+    with pytest.raises(ValueError):
+        StateMachine.model_validate(workflow({**TASK, "ResultSelector": selector}))
+
+
+def test_parallel_runs_branches_concurrently_and_reports_first_failure_in_order():
+    app = Foreflow()
+    barrier = Barrier(3, timeout=5)
+    calls = []
+
+    @app.resource("local")
+    def local(inpt: Item) -> Item:
+        barrier.wait()
+        calls.append(inpt.value)
+        if inpt.value:
+            raise ExecutionError(f"Failed{inpt.value}", "branch failed")
+        return inpt
+
+    state = {
+        "Type": "Parallel",
+        "Branches": [
+            workflow({**TASK, "Parameters": {"value": value}}) for value in range(3)
+        ],
+        "End": True,
+    }
+    with pytest.raises(ExecutionError, match="Failed1: branch failed"):
+        run(state, {}, app)
+    assert sorted(calls) == [0, 1, 2]
+    caught = {**state, "Catch": [{"ErrorEquals": ["Failed1"], "Next": "Done"}]}
+    assert run(caught, {}, app, Done=DONE) == {
+        "Error": "Failed1",
+        "Cause": "branch failed",
+    }
+
+
+def test_parallel_retry_reruns_every_branch_then_reraises():
+    clock = VirtualClock()
+    app = Foreflow(clock=clock)
+    calls = []
+
+    @app.resource("local")
+    def local(inpt: Item) -> Item:
+        calls.append(inpt.value)
+        return inpt
+
+    state = {
+        "Type": "Parallel",
+        "Branches": [workflow(TASK), workflow(FAIL)],
+        "Retry": [{"ErrorEquals": ["Rejected"], "MaxAttempts": 2}],
+        "End": True,
+    }
+    with pytest.raises(ExecutionError, match="Rejected: bad input"):
+        run(state, {"value": 1}, app)
+    assert calls == [1, 1, 1]
+    assert clock.delays == [1, 2]
+
+
+@pytest.mark.parametrize("kind", ["Numeric", "String", "Timestamp"])
+@pytest.mark.parametrize(
+    ("comparison", "expected"),
+    [
+        ("Equals", [False, True, False]),
+        ("GreaterThan", [False, False, True]),
+        ("GreaterThanEquals", [False, True, True]),
+        ("LessThan", [True, False, False]),
+        ("LessThanEquals", [True, True, False]),
+    ],
+)
+def test_ordered_comparisons_with_literals_and_paths(kind, comparison, expected):
+    values = {
+        "Numeric": [1, 2.5, 3],
+        "String": ["a", "b", "c"],
+        "Timestamp": [f"2025-01-0{day}T00:00:00Z" for day in (1, 2, 3)],
+    }[kind]
+    for suffix, operand in (("", values[1]), ("Path", "$.limit")):
+        rule = {"Variable": "$.x", f"{kind}{comparison}{suffix}": operand}
+        first = {
+            "Type": "Choice",
+            "Choices": [{**rule, "Next": "Yes"}],
+            "Default": "No",
+        }
+        # A missing variable never matches a comparison.
+        cases = [{"x": value, "limit": values[1]} for value in values]
+        cases.append({"limit": values[1]})
+        actual = [
+            run(
+                first,
+                data,
+                Yes={"Type": "Pass", "Result": True, "End": True},
+                No={"Type": "Pass", "Result": False, "End": True},
+            )
+            for data in cases
+        ]
+        assert actual == [*expected, False]
+
+
+def test_fail_defaults_and_terminal_output():
+    with pytest.raises(ExecutionError) as failure:
+        run({"Type": "Fail"})
+    assert (failure.value.error, failure.value.cause) == ("States.Failed", "")
+    done = {**DONE, "InputPath": "$.a", "OutputPath": "$.b"}
+    assert run(done, {"a": {"b": 1}}) == 1

@@ -39,7 +39,12 @@ class ResultState(StateTransition):
     parameters: dict[str, Any] | None = None
     result_path: ResultPath | None = "$"
 
-    @pydantic.field_validator("parameters", "item_selector", check_fields=False)
+    @pydantic.field_validator(
+        "parameters",
+        "item_selector",
+        "result_selector",
+        check_fields=False,
+    )
     @classmethod
     def validate_parameters(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
         paths.validate_template(value)
@@ -62,6 +67,7 @@ class Catcher(ErrorHandler):
 
 
 class RecoverableState(ResultState):
+    result_selector: dict[str, Any] | None = None
     retry: list[Retrier] = pydantic.Field(default_factory=list)
     catch: list[Catcher] = pydantic.Field(default_factory=list)
 

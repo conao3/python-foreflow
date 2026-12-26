@@ -156,7 +156,10 @@ class Foreflow:
         attempts = [0] * len(state.retry)
         while True:
             try:
-                return self._work(state, data), None
+                result = self._work(state, data)
+                if state.result_selector is not None:
+                    result = paths.resolve(state.result_selector, result)
+                return result, None
             except Exception as exc:
                 error = (
                     exc.error if isinstance(exc, ExecutionError) else type(exc).__name__

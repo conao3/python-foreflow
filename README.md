@@ -80,8 +80,9 @@ Choice supports numeric, string, boolean and timestamp comparisons, path operand
 
 1. `InputPath` selects the state input. The default `$` selects the whole value. A null path supplies an empty object.
 2. `Parameters` builds the input for Task and Parallel or the result of Pass without a static `Result`. Keys ending in `.$` anywhere in a template evaluate a reference path such as `$.user.name` or a JMESPath expression such as `user.name`. The output key drops the suffix.
-3. `ResultPath` on Task, Pass, Map and Parallel places the result into the original state input. Use `$.process.result` or `process.result` to insert a field, null to discard the result, or `$` (the default) or an empty string to replace the root. Results can be objects, arrays or scalars.
-4. `OutputPath` selects the value sent onward. A null path yields an empty object.
+3. `ResultSelector` on Task, Map and Parallel reshapes the raw result before `ResultPath`. It uses the same template syntax as `Parameters`, with `$` referring to the result. A selector error can be handled by the state's `Retry` and `Catch`.
+4. `ResultPath` on Task, Pass, Map and Parallel places the result into the original state input. Use `$.process.result` or `process.result` to insert a field, null to discard the result, or `$` (the default) or an empty string to replace the root. Results can be objects, arrays or scalars.
+5. `OutputPath` selects the value sent onward. A null path yields an empty object.
 
 ### Inline Map
 
@@ -110,6 +111,8 @@ In `ItemSelector`, `$` refers to the Map input. Without a selector each iteratio
 ### Delays and error handling
 
 Wait accepts one of `Seconds`, `SecondsPath`, `Timestamp` or `TimestampPath`. Use timestamps with a timezone. For instant tests, pass `Foreflow(clock=clock)` a clock whose `now()` returns an aware datetime and whose `sleep(seconds)` advances virtual time.
+
+A failed branch or iteration fails the whole Parallel or Map after work already running has finished. If several fail, the state reports the error of the first one in branch or item order.
 
 Task, Map and Parallel try matching `Retry` rules before `Catch`. Use Python exception class names or Fail error names in `ErrorEquals`, or match broadly with `States.ALL`. Retries use the same clock with `IntervalSeconds`, `BackoffRate` and `MaxAttempts`. A catcher places an object containing `Error` and `Cause` at its `ResultPath` and follows its `Next`.
 
